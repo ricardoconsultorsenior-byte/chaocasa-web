@@ -250,7 +250,7 @@ form.send input{flex:1;border:1px solid var(--line);background:var(--paper);bord
 </style>
 </head>
 <body>
-<div class="proto"><b>Prototipo.</b> Las cuentas y propiedades viven solo en esta pestaña. La redacción y el consultor usan IA real.</div>
+<div class="proto" id="protoBar"><b>Versión de demostración.</b> Las cuentas y propiedades se guardan solo en este navegador. <span id="protoAi">Marina y la redacción usan respuestas de ejemplo.</span></div>
 
 <header class="top">
   <button class="logo" id="logo" aria-label="Ir al inicio">
@@ -283,7 +283,7 @@ try{const saved=JSON.parse(localStorage.getItem('llave-proto')||'null'); if(save
 function save(){try{localStorage.setItem('llave-proto',JSON.stringify({user:S.user,props:S.props.map(p=>({...p,photos:[]}))}));}catch(e){}}
 
 let sampleFn=null, sampleReady=false, sampleOk=false;
-(async()=>{try{sampleFn=await claude.use('sample');}catch(e){sampleFn=null;} sampleReady=true;})();
+(async()=>{try{sampleFn=await claude.use('sample');}catch(e){sampleFn=null;} sampleReady=true; const pa=document.getElementById('protoAi'); if(pa&&sampleFn) pa.textContent='Marina y la redacción usan IA real.';})();
 
 const ICON={
   casa:'<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14 15 5l11 9M7 12v13h16V12"/><path d="M12 25v-7h6v7"/></svg>',
