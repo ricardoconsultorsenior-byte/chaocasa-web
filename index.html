@@ -25,7 +25,7 @@
 <meta name="twitter:image" content="https://chaocasa.cl/og.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Manrope:wght@400;500;600;700&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
 <style>
 /* Layout: app de una pantalla con vistas (inicio, cuenta, asistente paso a paso, mis propiedades, página de venta) */
 :root{
@@ -229,6 +229,9 @@ table{width:100%;border-collapse:collapse;font-size:14.5px}
 th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:600;font-size:13px;white-space:nowrap}
 td a{color:var(--sea);font-weight:600}
+.idrow{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;border-top:1px solid var(--line);padding:12px 0}
+.idimgs{display:flex;gap:8px}.idimgs img{width:150px;height:95px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+#sgPad{cursor:default}#sgPad.drawpad{cursor:crosshair;border-style:dashed}
 .sr{position:absolute;left:-9999px}
 .thumb select{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 70px);font-size:11px;border:0;border-radius:6px;padding:3px 4px;background:rgba(255,255,255,.92);color:#15212b}
 /* galería interactiva */
@@ -353,6 +356,7 @@ async function cargarPerfil(){
   S.authId=user.id; S.perfil=p||{};
   S.user={nombre:(p&&p.nombre)||md.full_name||md.name||user.email.split('@')[0],email:user.email,wsp:(p&&p.whatsapp)||''};
   try{const r=await sb.rpc('es_admin');IS_ADMIN=!!r.data;}catch(e){IS_ADMIN=false;}
+  try{const {data:v}=await sb.from('verificaciones').select('estado').eq('user_id',user.id).maybeSingle();S.idEstado=v?v.estado:null;}catch(e){}
   return S.perfil;
 }
 function rutaTrasLogin(){ if(!S.perfil||!S.perfil.whatsapp||!S.perfil.acepta_privacidad) go('perfil'); else go('dash'); }
@@ -384,7 +388,10 @@ function admin(){
   if(!IS_ADMIN){go('dash');return;}
   app.innerHTML=`<div class="dash-h"><div><h2>Registros</h2><p class="note" style="margin:4px 0 0">Personas registradas en chaocasa.cl. Solo tú ves esta página.</p></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="adRef">Actualizar</button><button class="btn" id="adCsv">Descargar CSV</button></div></div>
-    <div class="kpis" id="adK"></div><div class="section" style="overflow-x:auto"><div id="adT" class="note">Cargando…</div></div>`;
+    <div class="kpis" id="adK"></div>
+    <div class="section"><h2>Identidades por revisar</h2><div id="adId" class="note">Cargando…</div></div>
+    <div class="section" style="overflow-x:auto"><h2>Personas registradas</h2><div id="adT" class="note">Cargando…</div></div>
+    <div class="section" style="overflow-x:auto"><h2>Contratos firmados</h2><div id="adFi" class="note">Cargando…</div></div>`;
   let rows=[];
   const load=async()=>{
     const {data,error}=await sb.from('perfiles').select('nombre,email,whatsapp,rol,comuna,proveedor,acepta_privacidad,created_at').order('created_at',{ascending:false});
@@ -394,7 +401,8 @@ function admin(){
     $('#adK').innerHTML=[[rows.length,'Registros totales'],[cnt('vendedor'),'Quieren vender'],[cnt('arrendador'),'Quieren arrendar'],[cnt('comprador'),'Buscan propiedad'],[rows.filter(r=>new Date(r.created_at).toDateString()===hoy).length,'Registros de hoy']].map(([n,t])=>`<div class="kpi"><b>${n}</b><span>${t}</span></div>`).join('');
     $('#adT').innerHTML=rows.length?`<table><thead><tr><th>Fecha</th><th>Nombre</th><th>WhatsApp</th><th>Correo</th><th>Necesita</th><th>Comuna</th><th>Vía</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${new Date(r.created_at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'})}</td><td>${esc(r.nombre||'')}</td><td>${r.whatsapp?`<a href="https://wa.me/${esc(r.whatsapp.replace(/\D/g,''))}" target="_blank" rel="noopener">${esc(r.whatsapp)}</a>`:'<span class="pill draft">Pendiente</span>'}</td><td>${esc(r.email||'')}</td><td>${esc((ROLES.find(x=>x[0]===r.rol)||[,r.rol])[1])}</td><td>${esc(r.comuna||'')}</td><td>${r.proveedor==='google'?'Google':'Correo'}</td></tr>`).join('')}</tbody></table>`:'Aún no hay registros. Comparte chaocasa.cl y aparecerán aquí.';
   };
-  $('#adRef').onclick=load;
+  $('#adRef').onclick=()=>{load();adminIdentidades();adminFirmas();};
+  adminIdentidades(); adminFirmas();
   $('#adCsv').onclick=()=>{const head=['fecha','nombre','whatsapp','correo','necesita','comuna','via'];
     const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
     const csv=[head.join(',')].concat(rows.map(r=>[new Date(r.created_at).toLocaleString('es-CL'),r.nombre,r.whatsapp,r.email,r.rol,r.comuna,r.proveedor].map(q).join(','))).join('\n');
@@ -406,6 +414,77 @@ async function bootReal(){
   S.user=null; app.innerHTML='<p class="note" style="text-align:center;margin:60px 0">Cargando…</p>';
   try{ await sb.auth.getSession(); await cargarPerfil(); }catch(e){}
   if(S.user) rutaTrasLogin(); else go('home');
+}
+
+/* ---------- IDENTIDAD CON CÉDULA (revisión manual) ---------- */
+async function comprimir(file){
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(file);});
+  const s=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement('canvas');
+  c.width=Math.round(img.naturalWidth*s); c.height=Math.round(img.naturalHeight*s); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+}
+async function mountIdentity(el,d,cb){
+  if(!REAL){
+    el.innerHTML=`Sube tu cédula para que ChaoCasa verifique tu identidad. <button class="btn ghost" id="idSim" style="margin-top:8px">Verificar identidad (simulado)</button>`;
+    el.querySelector('#idSim').onclick=()=>{el.innerHTML='<span class="st ok">✓ Identidad verificada (simulado)</span>';cb(true,'aprobada');};
+    cb(false,null); return;
+  }
+  const {data:v}=await sb.from('verificaciones').select('*').eq('user_id',S.authId).maybeSingle();
+  S.idEstado=v?v.estado:null;
+  const rutOkMatch=r=>rutClean(r)===rutClean(d.owner.rut);
+  if(v&&v.estado!=='rechazada'){
+    if(!rutOkMatch(v.rut)){el.innerHTML=`<span style="color:#b3261e;font-weight:700">El RUT de tu cédula (${esc(v.rut)}) no coincide con el RUT del contrato (${esc(d.owner.rut)}).</span> Vuelve al paso anterior y corrígelo.`;cb(false,v.estado);return;}
+    el.innerHTML=v.estado==='aprobada'?'<span class="st ok">✓ Identidad verificada por ChaoCasa</span>':'<span class="st pend">✓ Cédula recibida. ChaoCasa la revisa antes de publicar tu propiedad.</span> <span class="note">Puedes firmar mientras tanto.</span>';
+    cb(true,v.estado); return;
+  }
+  el.innerHTML=`${v&&v.estado==='rechazada'?`<div style="color:#b3261e;font-weight:600;margin-bottom:6px">Tu cédula fue rechazada${v.nota?': '+esc(v.nota):''}. Súbela de nuevo.</div>`:''}
+   Sube una foto clara de tu cédula por ambos lados. Solo la ve ChaoCasa para verificar que eres el dueño.
+   <div class="grid2" style="margin-top:6px">
+    <div class="field"><label for="idNom">Nombre como aparece en la cédula</label><input id="idNom" value="${esc(S.user.nombre)}"></div>
+    <div class="field"><label for="idRut">RUT</label><input id="idRut" value="${esc(d.owner.rut)}" readonly></div>
+    <div class="field"><label for="idF">Cédula · frente</label><input type="file" id="idF" accept="image/*" capture="environment"></div>
+    <div class="field"><label for="idR">Cédula · reverso</label><input type="file" id="idR" accept="image/*" capture="environment"></div>
+   </div>
+   <button class="btn ghost" id="idSend" style="margin-top:10px">Enviar cédula</button> <span class="note" id="idMsg"></span>`;
+  cb(false,null);
+  el.querySelector('#idSend').onclick=async()=>{
+    const f=el.querySelector('#idF').files[0], r=el.querySelector('#idR').files[0], nom=el.querySelector('#idNom').value.trim(), m=el.querySelector('#idMsg'), b=el.querySelector('#idSend');
+    if(!nom||!f||!r){m.textContent='Completa tu nombre y sube las dos fotos.';return;}
+    b.disabled=true; m.textContent='Subiendo…';
+    try{
+      const ts=Date.now(), pf=`${S.authId}/frente-${ts}.jpg`, pr=`${S.authId}/reverso-${ts}.jpg`;
+      const [bf,br]=await Promise.all([comprimir(f),comprimir(r)]);
+      for(const [p,blob] of [[pf,bf],[pr,br]]){const {error}=await sb.storage.from('cedulas').upload(p,blob,{contentType:'image/jpeg'});if(error)throw error;}
+      const {error}=await sb.from('verificaciones').upsert({user_id:S.authId,nombre_cedula:nom,rut:d.owner.rut,frente_path:pf,reverso_path:pr,estado:'pendiente',nota:null});
+      if(error)throw error;
+      S.idEstado='pendiente';
+      el.innerHTML='<span class="st pend">✓ Cédula recibida. ChaoCasa la revisa antes de publicar tu propiedad.</span> <span class="note">Puedes firmar mientras tanto.</span>';
+      cb(true,'pendiente');
+    }catch(e){m.textContent='No pudimos subir las fotos. Intenta de nuevo.';b.disabled=false;}
+  };
+}
+async function adminIdentidades(){
+  const el=$('#adId'); if(!el) return;
+  const {data,error}=await sb.from('verificaciones').select('*').order('created_at',{ascending:false});
+  if(error){el.textContent='No se pudieron cargar las verificaciones.';return;}
+  const pend=(data||[]).filter(v=>v.estado==='pendiente');
+  if(!data||!data.length){el.innerHTML='<span class="note">Aún no hay cédulas enviadas.</span>';return;}
+  const url=async p=>{const r=await sb.storage.from('cedulas').createSignedUrl(p,900);return r.data?r.data.signedUrl:'';};
+  const rows=await Promise.all(data.map(async v=>({...v,uf:await url(v.frente_path),ur:await url(v.reverso_path)})));
+  el.innerHTML=`<p class="note" style="margin:0 0 10px">${pend.length} por revisar. Compara el nombre y RUT de la cédula con el titular del certificado de dominio vigente antes de aprobar.</p>`+rows.map(v=>`<div class="idrow">
+    <div class="idimgs"><a href="${v.uf}" target="_blank" rel="noopener"><img src="${v.uf}" alt="Cédula frente"></a><a href="${v.ur}" target="_blank" rel="noopener"><img src="${v.ur}" alt="Cédula reverso"></a></div>
+    <div style="flex:1;min-width:200px"><b>${esc(v.nombre_cedula)}</b><div class="note">RUT ${esc(v.rut)} · enviada ${new Date(v.created_at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'})}</div>
+      <span class="pill ${v.estado==='aprobada'?'pub':v.estado==='pendiente'?'rev':'draft'}">${v.estado}</span>${v.nota?` <span class="note">${esc(v.nota)}</span>`:''}
+      ${v.estado==='pendiente'?`<div class="ofacts"><button class="btn" data-ap="${v.user_id}">Aprobar</button><input placeholder="Motivo si rechazas" class="otpin" style="width:200px" id="nt-${v.user_id}"><button class="btn ghost" data-re="${v.user_id}">Rechazar</button></div>`:''}</div></div>`).join('');
+  const upd=async(id,estado,nota)=>{await sb.from('verificaciones').update({estado,nota:nota||null,revisado_en:new Date().toISOString()}).eq('user_id',id);adminIdentidades();};
+  el.querySelectorAll('[data-ap]').forEach(b=>b.onclick=()=>upd(b.dataset.ap,'aprobada'));
+  el.querySelectorAll('[data-re]').forEach(b=>b.onclick=()=>upd(b.dataset.re,'rechazada',el.querySelector('#nt-'+b.dataset.re).value.trim()||'La foto no se lee bien o los datos no coinciden.'));
+}
+async function adminFirmas(){
+  const el=$('#adFi'); if(!el) return;
+  const {data,error}=await sb.from('firmas').select('folio,tipo,propiedad,metodo_firma,email_verificado,estado_identidad,hash_documento,created_at').order('created_at',{ascending:false}).limit(50);
+  if(error){el.textContent='No se pudieron cargar las firmas.';return;}
+  el.innerHTML=data&&data.length?`<table><thead><tr><th>Fecha</th><th>Folio</th><th>Propiedad</th><th>Firma</th><th>Correo verificado</th><th>Identidad</th><th>Huella</th></tr></thead><tbody>${data.map(f=>`<tr><td>${new Date(f.created_at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'})}</td><td>${esc(f.folio)}</td><td>${esc(f.propiedad||'')}</td><td>${esc(f.metodo_firma)}</td><td>${esc(f.email_verificado||'')}</td><td>${esc(f.estado_identidad||'')}</td><td style="font-family:ui-monospace,monospace;font-size:12px">${esc(f.hash_documento.slice(0,12))}…</td></tr>`).join('')}</tbody></table>`:'<span class="note">Aún no hay contratos firmados.</span>';
 }
 
 /* ---------- NAV ---------- */
@@ -646,40 +725,74 @@ const STEPS=[
   return `<div class="contract" id="ctBox" tabindex="0" aria-label="Contrato">${contractHTML(d)}</div>
   <p class="note" id="ctHint" style="margin:6px 0 0">Baja hasta el final del contrato para poder aceptarlo.</p>
   <div class="signsteps">
-    <div class="sstep" id="ss1"><div class="snum">1</div><div class="sbody"><b>Verifica tu identidad</b><div class="note">En la versión real: ClaveÚnica o cédula + selfie, a través de un proveedor acreditado de firma electrónica avanzada.</div>
-      <button class="btn ghost" id="sgId" style="margin-top:8px">Verificar identidad (simulado)</button><span class="st ok hidden" id="sgIdOk">✓ Identidad verificada: ${esc(S.user?S.user.nombre:'')} · ${esc(d.owner.rut)}</span></div></div>
-    <div class="sstep" id="ss2"><div class="snum">2</div><div class="sbody"><b>Dibuja tu firma</b><div class="note">Con el dedo o el mouse.</div>
-      <canvas id="sgPad" width="560" height="170" aria-label="Recuadro para firmar"></canvas><div><button class="btn link" id="sgClear" style="padding:4px 0">Borrar firma</button></div></div></div>
-    <div class="sstep" id="ss3"><div class="snum">3</div><div class="sbody"><b>Confirma con el código que te enviamos</b><div class="note">Te lo mandamos por WhatsApp al ${esc(S.user&&S.user.wsp?S.user.wsp:'número registrado')}.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center"><button class="btn ghost" id="sgSend">Enviar código</button><input id="sgOtp" inputmode="numeric" maxlength="6" placeholder="Código de 6 dígitos" style="border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 12px;width:180px"><span class="st ok hidden" id="sgOtpOk">✓ Código correcto</span></div>
-      <div class="note hidden" id="sgDemo" style="margin-top:6px;background:var(--sun-soft);padding:6px 10px;border-radius:8px;display:inline-block">Prototipo: tu código es <b id="sgCode"></b></div></div></div>
+    <div class="sstep"><div class="snum">1</div><div class="sbody"><b>Verifica tu identidad</b><div id="idBox" class="note" style="margin-top:4px">Cargando…</div></div></div>
+    <div class="sstep"><div class="snum">2</div><div class="sbody"><b>Tu firma</b>
+      <div class="seg" style="margin:8px 0 2px"><button type="button" data-sm="escrita" aria-pressed="true">Escribir mi nombre</button><button type="button" data-sm="dibujada" aria-pressed="false">Dibujar con el dedo</button></div>
+      <div id="smTyped"><div class="field" style="margin-top:8px"><label for="sgTyped">Escribe tu nombre completo</label><input id="sgTyped" autocomplete="name" value="${esc(S.user?S.user.nombre:'')}"></div></div>
+      <canvas id="sgPad" width="560" height="170" aria-label="Firma"></canvas>
+      <div id="smDraw" class="hidden"><span class="note">Firma dentro del recuadro. Desde el celular es más cómodo.</span> <button class="btn link" id="sgClear" style="padding:4px 0">Borrar firma</button></div></div></div>
+    <div class="sstep"><div class="snum">3</div><div class="sbody"><b>Confirma con el código que te enviamos</b><div class="note">${REAL?`Te lo enviamos a tu correo <b>${esc(S.user?S.user.email:'')}</b>.`:`Prototipo: código simulado.`}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center"><button class="btn ghost" id="sgSend">Enviar código</button><input id="sgOtp" inputmode="numeric" maxlength="10" placeholder="Código del correo" class="otpin"><span class="st ok hidden" id="sgOtpOk">✓ Código correcto</span></div>
+      <div class="note hidden" id="sgMsg" style="margin-top:6px;background:var(--sun-soft);padding:6px 10px;border-radius:8px;display:inline-block"></div></div></div>
   </div>
-  <label class="accept"><input type="checkbox" id="sgAcc" disabled> Leí el contrato completo y acepto sus términos y condiciones.</label>
+  <label class="accept"><input type="checkbox" id="sgAcc" disabled><span>Leí el contrato completo y acepto sus términos. Declaro que soy titular de la propiedad o estoy facultado para venderla, y que los datos y documentos que entregué son verdaderos.</span></label>
+  <div class="err" id="sgErr"></div>
   <button class="btn" id="sgSign" disabled style="margin-top:12px;width:100%">Firmar contrato electrónicamente</button>`;},
   b:d=>{
     if(d.contract){const vb=$('#ctView');if(vb)vb.onclick=()=>contractModal(d);return;}
-    const st={id:false,sig:false,otp:false,read:false,code:null};
+    const st={id:false,idEstado:null,sig:false,otp:false,read:false,code:null,mode:'escrita'};
+    const ready=()=>{$('#sgSign').disabled=!(st.id&&st.sig&&st.otp&&st.read&&$('#sgAcc').checked);};
     const box=$('#ctBox'); const check=()=>{if(box.scrollTop+box.clientHeight>=box.scrollHeight-12){st.read=true;$('#sgAcc').disabled=false;$('#ctHint').textContent='✓ Contrato leído completo.';}};
     box.addEventListener('scroll',check); check();
-    $('#sgId').onclick=()=>{st.id=true;$('#sgId').classList.add('hidden');$('#sgIdOk').classList.remove('hidden');ready();};
+    // 1. identidad
+    mountIdentity($('#idBox'), d, (ok,estado)=>{st.id=ok;st.idEstado=estado;ready();});
+    // 2. firma escrita o dibujada
     const pad=$('#sgPad'), x=pad.getContext('2d'); let drawing=false, strokes=0;
+    const clear=()=>{x.clearRect(0,0,pad.width,pad.height);};
+    const typed=async()=>{clear(); const t=$('#sgTyped').value.trim(); st.sig=t.length>=3;
+      try{await document.fonts.load('60px "Dancing Script"');}catch(e){}
+      if(t){x.fillStyle='#15212b';let fs=64;x.font=`600 ${fs}px "Dancing Script", cursive`;while(x.measureText(t).width>pad.width-40&&fs>24){fs-=4;x.font=`600 ${fs}px "Dancing Script", cursive`;}x.textBaseline='middle';x.fillText(t,20,pad.height/2);}
+      ready();};
+    $('#sgTyped').oninput=typed; typed();
+    app.querySelectorAll('[data-sm]').forEach(b=>b.onclick=()=>{st.mode=b.dataset.sm;app.querySelectorAll('[data-sm]').forEach(z=>z.setAttribute('aria-pressed',z===b));
+      $('#smTyped').classList.toggle('hidden',st.mode!=='escrita');$('#smDraw').classList.toggle('hidden',st.mode!=='dibujada');pad.classList.toggle('drawpad',st.mode==='dibujada');
+      if(st.mode==='escrita') typed(); else {clear();strokes=0;st.sig=false;ready();}});
     x.lineWidth=2.6; x.lineCap='round'; x.strokeStyle='#15212b';
     const pos=e=>{const r=pad.getBoundingClientRect();return [(e.clientX-r.left)*pad.width/r.width,(e.clientY-r.top)*pad.height/r.height];};
-    pad.addEventListener('pointerdown',e=>{drawing=true;pad.setPointerCapture(e.pointerId);const [a,b]=pos(e);x.beginPath();x.moveTo(a,b);});
+    pad.addEventListener('pointerdown',e=>{if(st.mode!=='dibujada')return;drawing=true;pad.setPointerCapture(e.pointerId);const [a,b]=pos(e);x.lineWidth=2.6;x.beginPath();x.moveTo(a,b);});
     pad.addEventListener('pointermove',e=>{if(!drawing)return;const [a,b]=pos(e);x.lineTo(a,b);x.stroke();strokes++;});
-    pad.addEventListener('pointerup',()=>{drawing=false;if(strokes>15){st.sig=true;ready();}});
-    $('#sgClear').onclick=()=>{x.clearRect(0,0,pad.width,pad.height);strokes=0;st.sig=false;ready();};
-    $('#sgSend').onclick=()=>{st.code=String(Math.floor(100000+Math.random()*900000));$('#sgCode').textContent=st.code;$('#sgDemo').classList.remove('hidden');$('#sgSend').textContent='Reenviar código';};
-    $('#sgOtp').oninput=e=>{const v=e.target.value.replace(/\D/g,'');e.target.value=v;st.otp=!!st.code&&v===st.code;$('#sgOtpOk').classList.toggle('hidden',!st.otp);ready();};
+    pad.addEventListener('pointerup',()=>{if(!drawing)return;drawing=false;if(strokes>15){st.sig=true;ready();}});
+    $('#sgClear').onclick=()=>{clear();strokes=0;st.sig=false;ready();};
+    // 3. código
+    const msg=t=>{const m=$('#sgMsg');m.innerHTML=t;m.classList.remove('hidden');};
+    $('#sgSend').onclick=async()=>{
+      const b=$('#sgSend'); b.disabled=true;
+      if(REAL){const {error}=await sb.auth.signInWithOtp({email:S.user.email,options:{shouldCreateUser:false}});
+        if(error){msg(authErr(error));b.disabled=false;return;}
+        msg('Revisa tu correo (y la carpeta de spam). Escribe aquí el código que te llegó.');}
+      else{st.code=String(Math.floor(100000+Math.random()*900000));msg('Prototipo: tu código es <b>'+st.code+'</b>');}
+      b.textContent='Reenviar código'; setTimeout(()=>{b.disabled=false;},30000);
+    };
+    $('#sgOtp').oninput=async e=>{const v=e.target.value.replace(/\D/g,'');e.target.value=v;
+      if(!REAL){st.otp=!!st.code&&v===st.code;$('#sgOtpOk').classList.toggle('hidden',!st.otp);ready();return;}
+      if(v.length>=6&&!st.otp){const {error}=await sb.auth.verifyOtp({email:S.user.email,token:v,type:'email'});
+        if(!error){st.otp=true;$('#sgOtpOk').classList.remove('hidden');$('#sgOtp').disabled=true;}
+        else if(v.length>=6&&e.target.value===v){msg('El código no coincide o venció. Revisa el último correo o pide uno nuevo.');}
+        ready();}};
     $('#sgAcc').onchange=ready;
-    function ready(){$('#sgSign').disabled=!(st.id&&st.sig&&st.otp&&st.read&&$('#sgAcc').checked);}
     $('#sgSign').onclick=async()=>{
-      const btn=$('#sgSign'); btn.disabled=true; btn.textContent='Firmando…';
-      const text=contractPlain(d); const hash=await sha256(text);
-      const now=new Date();
-      d.contract={folio:'CC-'+now.getFullYear()+'-'+String(Math.floor(1000+Math.random()*9000)),
-        fecha:now.toLocaleString('es-CL',{dateStyle:'long',timeStyle:'medium'}), iso:now.toISOString(), hash, sig:pad.toDataURL('image/png'),
-        metodo:'Firma electrónica avanzada (simulada en el prototipo)', identidad:'Verificada (simulado)', otp:'Código confirmado por WhatsApp', pct:d.modalidad==='abierta'?1:0.8, legal:!!d.legal, text};
+      const btn=$('#sgSign'); btn.disabled=true; btn.textContent='Firmando…'; $('#sgErr').textContent='';
+      const text=contractPlain(d); const hash=await sha256(text); const now=new Date();
+      const folio='CC-'+now.getFullYear()+'-'+String(Math.floor(1000+Math.random()*9000));
+      const sigImg=pad.toDataURL('image/png');
+      if(REAL){
+        const {error}=await sb.from('firmas').insert({user_id:S.authId,tipo:'contrato_gestion',folio,propiedad:(tipoName(d.tipo)+' en '+d.sector+', '+d.comuna),hash_documento:hash,metodo_firma:st.mode,firma_imagen:sigImg,email_verificado:S.user.email,otp_confirmado:true,estado_identidad:st.idEstado,user_agent:navigator.userAgent.slice(0,300),texto_documento:text});
+        if(error){$('#sgErr').textContent='No pudimos registrar la firma. Revisa tu conexión e intenta de nuevo.';btn.disabled=false;btn.textContent='Firmar contrato electrónicamente';return;}
+      }
+      d.contract={folio, fecha:now.toLocaleString('es-CL',{dateStyle:'long',timeStyle:'medium'}), iso:now.toISOString(), hash, sig:sigImg,
+        metodo:REAL?('Firma electrónica simple ('+st.mode+'), con código enviado al correo verificado'):'Firma electrónica (simulada en el prototipo)',
+        identidad:REAL?({aprobada:'Cédula verificada por ChaoCasa',pendiente:'Cédula recibida, en revisión por ChaoCasa'}[st.idEstado]||st.idEstado):'Verificada (simulado)',
+        otp:REAL?('Código confirmado en '+S.user.email):'Código simulado', pct:d.modalidad==='abierta'?1:0.8, legal:!!d.legal, text};
       storeDraft(); renderWiz();
     };
   },
@@ -811,7 +924,7 @@ function contractModal(p){
    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="ctCopy">Copiar texto del contrato</button><span class="note" id="ctMsg" style="align-self:center"></span></div>`);
   m.querySelector('#ctCopy').onclick=async()=>{try{await navigator.clipboard.writeText(c.text+'\n\nFolio '+c.folio+' · '+c.fecha+' · SHA-256 '+c.hash);m.querySelector('#ctMsg').textContent='Copiado.';}catch(e){m.querySelector('#ctMsg').textContent='No se pudo copiar en este navegador.';}};
 }
-function missingForPublish(p){const f=[];if(!(p.docs.dominio&&p.docs.avaluo))f.push('subir dominio vigente y avalúo fiscal');if(!p.contract)f.push('firmar el contrato');return f;}
+function missingForPublish(p){const f=[];if(!(p.docs.dominio&&p.docs.avaluo))f.push('subir dominio vigente y avalúo fiscal');if(!p.contract)f.push('firmar el contrato');if(REAL&&S.idEstado!=='aprobada')f.push('que ChaoCasa apruebe tu identidad');return f;}
 
 /* ---------- OFERTAS DEL COMPRADOR ---------- */
 const PAGOS={contado:'Contado (recursos propios)',credito:'Crédito hipotecario preaprobado',tramite:'Crédito hipotecario en trámite',subsidio:'Subsidio habitacional + crédito'};
@@ -996,6 +1109,7 @@ let stopDwell=()=>{};
 function listing(arg){
   stopDwell();
   const p=S.props.find(x=>x.id===arg.id); if(!p){go('dash');return;}
+  if(p.status!=='Publicada'&&p.titulo){p.status=missingForPublish(p).length?'En revisión':'Lista para publicar';save();}
   const owner=S.user;
   const ph=orderPhotos(p);
   const canPub=p.status==='Lista para publicar';
