@@ -221,6 +221,14 @@ form.send input{flex:1;border:1px solid var(--line);background:var(--paper);bord
 .tl li::before{content:"";position:absolute;left:4px;top:6px;width:9px;height:9px;border-radius:50%;border:2px solid var(--line)}
 .tl li.done{color:var(--ink)}.tl li.done::before{background:var(--ok);border-color:var(--ok)}
 .tl li.now{color:var(--ink);font-weight:700}.tl li.now::before{border-color:var(--sun);background:var(--sun-soft)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.kpi b{font-family:var(--display);font-size:30px;display:block;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px;white-space:nowrap}
+td a{color:var(--sea);font-weight:600}
 .sr{position:absolute;left:-9999px}
 .thumb select{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 70px);font-size:11px;border:0;border-radius:6px;padding:3px 4px;background:rgba(255,255,255,.92);color:#15212b}
 /* galería interactiva */
@@ -290,6 +298,7 @@ form.send input{flex:1;border:1px solid var(--line);background:var(--paper);bord
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 (function(){
 const UF_CLP=39500; // valor UF referencial del prototipo
@@ -321,11 +330,90 @@ const AMB=['Fachada','Living','Comedor','Cocina','Dormitorio principal','Dormito
 const AMB_DEF=['Fachada','Living','Cocina','Dormitorio principal','Terraza','Patio','Baño','Dormitorio','Vista'];
 const blankDraft=()=>({id:'p'+Date.now(), tipo:'', region:'Región de Coquimbo', comuna:'', sector:'', direccion:'', dorm:3, banos:2, est:1, m2c:'', m2t:'', anio:'', feats:[], photos:[], labels:[], cover:0, ig:'', tags:[], ofertas:[], owner:{rut:'',domicilio:'',comunaDom:'',estadoCivil:'',profesion:''}, rol:'', minUf:'', modalidad:'exclusiva', legal:true, contract:null, uf:'', docs:{dominio:false, avaluo:false, recepcion:false}, status:'Borrador', titulo:'', desc:[], vistas:0, consultas:0, visitas:[]});
 
+/* ---------- CUENTAS REALES (Supabase) — solo en chaocasa.cl ---------- */
+const SB_URL='https://ghjelwclkkqtxvqtfrcy.supabase.co';
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdoamVsd2Nsa2txdHh2cXRmcmN5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTMyNDIsImV4cCI6MjExMjQ4OTI0Mn0.GDSM1r0yGorFg6mVJXkuT6ffw25VrS2x0jSoSat9-oE';
+const REAL=/(^|\.)chaocasa\.cl$|\.ondigitalocean\.app$/.test(location.hostname) && !!(window.supabase&&window.supabase.createClient);
+const sb=REAL?window.supabase.createClient(SB_URL,SB_KEY):null;
+let IS_ADMIN=false;
+const ROLES=[['vendedor','Quiero vender'],['arrendador','Quiero arrendar mi propiedad'],['comprador','Busco comprar o arrendar']];
+function authErr(e){const m=(e&&e.message||'').toLowerCase();
+  if(m.includes('invalid login'))return 'Correo o contraseña incorrectos.';
+  if(m.includes('email not confirmed'))return 'Primero confirma tu correo con el enlace que te enviamos.';
+  if(m.includes('already registered'))return 'Ese correo ya tiene cuenta. Ingresa con tu contraseña o con Google.';
+  if(m.includes('provider is not enabled')||m.includes('unsupported provider'))return 'El ingreso con Google se está activando. Mientras, usa tu correo.';
+  if(m.includes('rate limit'))return 'Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.';
+  if(m.includes('password'))return 'La contraseña debe tener al menos 6 caracteres.';
+  return 'No pudimos completar la operación. Intenta de nuevo.';}
+async function cargarPerfil(){
+  const {data:{user}}=await sb.auth.getUser();
+  if(!user){S.user=null;S.perfil=null;IS_ADMIN=false;return null;}
+  const {data:p}=await sb.from('perfiles').select('*').eq('id',user.id).maybeSingle();
+  const md=user.user_metadata||{};
+  S.authId=user.id; S.perfil=p||{};
+  S.user={nombre:(p&&p.nombre)||md.full_name||md.name||user.email.split('@')[0],email:user.email,wsp:(p&&p.whatsapp)||''};
+  try{const r=await sb.rpc('es_admin');IS_ADMIN=!!r.data;}catch(e){IS_ADMIN=false;}
+  return S.perfil;
+}
+function rutaTrasLogin(){ if(!S.perfil||!S.perfil.whatsapp||!S.perfil.acepta_privacidad) go('perfil'); else go('dash'); }
+function perfil(){
+  if(!S.user){go('auth');return;}
+  const p=S.perfil||{};
+  app.innerHTML=`<form class="panel" id="pf" novalidate>
+    <h2>Completa tu perfil</h2>
+    <p class="note">Hola ${esc(S.user.nombre.split(' ')[0])}. Con esto te contactamos cuando haya consultas, visitas u ofertas.</p>
+    <div class="field"><label for="p-n">Nombre y apellido</label><input id="p-n" autocomplete="name" value="${esc(p.nombre||S.user.nombre)}"></div>
+    <div class="field"><label for="p-w">WhatsApp</label><input id="p-w" inputmode="tel" placeholder="+56 9 1234 5678" value="${esc(p.whatsapp||'')}"></div>
+    <div class="field"><label for="p-r">¿Qué necesitas?</label><select id="p-r">${ROLES.map(([k,v])=>`<option value="${k}" ${(p.rol||'vendedor')===k?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="field"><label for="p-c">Comuna de la propiedad (o donde buscas)</label><input id="p-c" placeholder="Ej: Coquimbo" value="${esc(p.comuna||'')}"></div>
+    <label class="accept" style="font-weight:500;font-size:14.5px"><input type="checkbox" id="p-a" ${p.acepta_privacidad?'checked':''}> Acepto la <a href="/privacidad.html" target="_blank" rel="noopener">política de privacidad</a> y que ChaoCasa me contacte por WhatsApp y correo.</label>
+    <div class="err" id="perr"></div>
+    <button class="btn" style="width:100%;margin-top:6px" type="submit" id="p-s">Guardar y continuar</button>
+  </form>`;
+  $('#pf').onsubmit=async e=>{e.preventDefault();
+    const n=$('#p-n').value.trim(), w=$('#p-w').value.trim(), r=$('#p-r').value, c=$('#p-c').value.trim(), a=$('#p-a').checked;
+    if(!n||w.replace(/\D/g,'').length<8){$('#perr').textContent='Escribe tu nombre y un WhatsApp válido.';return;}
+    if(!a){$('#perr').textContent='Para continuar necesitas aceptar la política de privacidad.';return;}
+    $('#p-s').disabled=true; $('#p-s').textContent='Guardando…';
+    const {error}=await sb.from('perfiles').upsert({id:S.authId,nombre:n,email:S.user.email,whatsapp:w,rol:r,comuna:c,acepta_privacidad:true});
+    if(error){$('#perr').textContent='No pudimos guardar tu perfil. Intenta de nuevo.';$('#p-s').disabled=false;$('#p-s').textContent='Guardar y continuar';return;}
+    await cargarPerfil(); go('dash');
+  };
+}
+function admin(){
+  if(!IS_ADMIN){go('dash');return;}
+  app.innerHTML=`<div class="dash-h"><div><h2>Registros</h2><p class="note" style="margin:4px 0 0">Personas registradas en chaocasa.cl. Solo tú ves esta página.</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="adRef">Actualizar</button><button class="btn" id="adCsv">Descargar CSV</button></div></div>
+    <div class="kpis" id="adK"></div><div class="section" style="overflow-x:auto"><div id="adT" class="note">Cargando…</div></div>`;
+  let rows=[];
+  const load=async()=>{
+    const {data,error}=await sb.from('perfiles').select('nombre,email,whatsapp,rol,comuna,proveedor,acepta_privacidad,created_at').order('created_at',{ascending:false});
+    if(error){$('#adT').textContent='No se pudo cargar la lista.';return;}
+    rows=data||[];
+    const cnt=k=>rows.filter(r=>r.rol===k).length, hoy=new Date().toDateString();
+    $('#adK').innerHTML=[[rows.length,'Registros totales'],[cnt('vendedor'),'Quieren vender'],[cnt('arrendador'),'Quieren arrendar'],[cnt('comprador'),'Buscan propiedad'],[rows.filter(r=>new Date(r.created_at).toDateString()===hoy).length,'Registros de hoy']].map(([n,t])=>`<div class="kpi"><b>${n}</b><span>${t}</span></div>`).join('');
+    $('#adT').innerHTML=rows.length?`<table><thead><tr><th>Fecha</th><th>Nombre</th><th>WhatsApp</th><th>Correo</th><th>Necesita</th><th>Comuna</th><th>Vía</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${new Date(r.created_at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'})}</td><td>${esc(r.nombre||'')}</td><td>${r.whatsapp?`<a href="https://wa.me/${esc(r.whatsapp.replace(/\D/g,''))}" target="_blank" rel="noopener">${esc(r.whatsapp)}</a>`:'<span class="pill draft">Pendiente</span>'}</td><td>${esc(r.email||'')}</td><td>${esc((ROLES.find(x=>x[0]===r.rol)||[,r.rol])[1])}</td><td>${esc(r.comuna||'')}</td><td>${r.proveedor==='google'?'Google':'Correo'}</td></tr>`).join('')}</tbody></table>`:'Aún no hay registros. Comparte chaocasa.cl y aparecerán aquí.';
+  };
+  $('#adRef').onclick=load;
+  $('#adCsv').onclick=()=>{const head=['fecha','nombre','whatsapp','correo','necesita','comuna','via'];
+    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const csv=[head.join(',')].concat(rows.map(r=>[new Date(r.created_at).toLocaleString('es-CL'),r.nombre,r.whatsapp,r.email,r.rol,r.comuna,r.proveedor].map(q).join(','))).join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));a.download='registros-chaocasa.csv';a.click();};
+  load();
+}
+async function bootReal(){
+  const pb=$('#protoBar'); if(pb) pb.innerHTML='<b>Versión beta.</b> Tu cuenta es real y queda registrada. Las propiedades todavía se guardan solo en este navegador. <span id="protoAi">Marina usa respuestas de ejemplo.</span>';
+  S.user=null; app.innerHTML='<p class="note" style="text-align:center;margin:60px 0">Cargando…</p>';
+  try{ await sb.auth.getSession(); await cargarPerfil(); }catch(e){}
+  if(S.user) rutaTrasLogin(); else go('home');
+}
+
 /* ---------- NAV ---------- */
 function renderNav(){
   if(S.user){
-    nav.innerHTML='<button class="btn ghost" id="nMis">Mis propiedades</button><div class="user"><div class="av">'+esc(S.user.nombre[0]||'?').toUpperCase()+'</div><span>'+esc(S.user.nombre.split(' ')[0])+'</span></div><button class="btn link" id="nOut">Salir</button>';
-    $('#nMis').onclick=()=>go('dash'); $('#nOut').onclick=()=>{S.user=null;save();go('home');};
+    nav.innerHTML=(IS_ADMIN?'<button class="btn ghost" id="nAdm">Registros</button>':'')+'<button class="btn ghost" id="nMis">Mis propiedades</button><div class="user"><div class="av">'+esc(S.user.nombre[0]||'?').toUpperCase()+'</div><span>'+esc(S.user.nombre.split(' ')[0])+'</span></div><button class="btn link" id="nOut">Salir</button>';
+    $('#nMis').onclick=()=>go('dash'); const na=$('#nAdm'); if(na) na.onclick=()=>go('admin');
+    $('#nOut').onclick=async()=>{ if(REAL){try{await sb.auth.signOut();}catch(e){} IS_ADMIN=false;} S.user=null;save();go('home');};
   } else {
     nav.innerHTML='<button class="btn link" id="nIn">Ingresar</button><button class="btn" id="nReg">Publica tu propiedad</button>';
     $('#nIn').onclick=()=>go('auth',{mode:'login'}); $('#nReg').onclick=()=>go('auth',{mode:'signup'});
@@ -335,7 +423,7 @@ $('#logo').onclick=()=>go(S.user?'dash':'home');
 
 let view='home', viewArg=null;
 function go(v,arg){stopDwell();closeModal();view=v;viewArg=arg||null;$('#footbar').classList.toggle('hidden',v!=='wiz');renderNav();window.scrollTo(0,0);
-  ({home,auth,dash,wiz:renderWiz,gen,listing})[v](arg);}
+  ({home,auth,dash,wiz:renderWiz,gen,listing,perfil,admin})[v](arg);}
 
 /* ---------- HOME ---------- */
 function home(){
@@ -350,6 +438,7 @@ function home(){
         <div><b>2. Arma tu propiedad</b>Paso a paso: datos, fotos, precio y documentos.</div>
         <div><b>3. La IA la publica</b>Página de venta y consultora virtual listas.</div>
       </div>
+      <p class="note" style="margin-top:18px"><a href="/privacidad.html">Política de privacidad</a></p>
     </div>
     <div class="mock" aria-hidden="true">
       <svg viewBox="0 0 400 260"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c886"/><stop offset=".6" stop-color="#e98f6b"/><stop offset="1" stop-color="#2a5d7c"/></linearGradient></defs>
@@ -382,7 +471,24 @@ function auth(arg){
     <p class="note" style="text-align:center;margin-top:14px">${signup?'¿Ya tienes cuenta?':'¿No tienes cuenta?'} <button type="button" class="btn link" id="aSw" style="padding:0">${signup?'Ingresa':'Créala aquí'}</button></p>
   </form>`;
   $('#aSw').onclick=()=>go('auth',{mode:signup?'login':'signup'});
-  $('#aG').onclick=googleSim;
+  $('#aG').onclick=REAL?async()=>{$('#aerr').textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+'/'}});if(error)$('#aerr').textContent=authErr(error);}:googleSim;
+  if(REAL){ $('#af').onsubmit=async e=>{e.preventDefault();
+    const em=$('#a-e').value.trim(), pw=$('#a-p').value, er=$('#aerr'), bt=$('#af button[type=submit]');
+    if(!/\S+@\S+\.\S+/.test(em)||pw.length<6){er.textContent='Escribe un correo válido y una contraseña de 6 caracteres o más.';return;}
+    bt.disabled=true;
+    if(signup){
+      const n=$('#a-n').value.trim(), w=$('#a-w').value.trim();
+      if(!n||w.replace(/\D/g,'').length<8){er.textContent='Escribe tu nombre y un WhatsApp válido.';bt.disabled=false;return;}
+      const {data,error}=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+'/',data:{full_name:n,whatsapp:w}}});
+      if(error){er.textContent=authErr(error);bt.disabled=false;return;}
+      if(data.session){await cargarPerfil();rutaTrasLogin();return;}
+      app.innerHTML=`<div class="panel"><h2>Revisa tu correo</h2><p>Te enviamos un enlace a <b>${esc(em)}</b> para confirmar tu cuenta. Ábrelo desde este mismo dispositivo y vuelves a ChaoCasa con tu sesión iniciada.</p><p class="note">Si no lo ves en unos minutos, revisa la carpeta de spam o promociones.</p></div>`;
+    } else {
+      const {error}=await sb.auth.signInWithPassword({email:em,password:pw});
+      if(error){er.textContent=authErr(error);bt.disabled=false;return;}
+      await cargarPerfil(); rutaTrasLogin();
+    }
+  }; return; }
   $('#af').onsubmit=e=>{e.preventDefault();
     const em=$('#a-e').value.trim(), pw=$('#a-p').value;
     if(signup){
@@ -1121,7 +1227,7 @@ function samplePhotos(n,start){
   return out;
 }
 
-go(S.user?'dash':'home');
+if(REAL) bootReal(); else go(S.user?'dash':'home');
 })();
 </script>
 </body>
