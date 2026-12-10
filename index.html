@@ -326,8 +326,28 @@ const ICON={
   oficina:'<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="9" width="20" height="15" rx="2"/><path d="M11 9V6h8v3M5 15h20"/></svg>'
 };
 const TIPOS=[['casa','Casa'],['depto','Departamento'],['parcela','Parcela'],['terreno','Terreno'],['local','Local comercial'],['oficina','Oficina']];
-const COMUNAS=['Coquimbo','La Serena','Vicuña','Ovalle','Andacollo','Paihuano','Los Vilos','Illapel'];
-const UFM2={'La Serena':48,'Coquimbo':42,'Vicuña':30,'Ovalle':33,'Andacollo':22,'Paihuano':34,'Los Vilos':36,'Illapel':25};
+const PROVINCIAS={
+  'Elqui':['La Serena','Coquimbo','Andacollo','La Higuera','Paihuano','Vicuña'],
+  'Limarí':['Ovalle','Combarbalá','Monte Patria','Punitaqui','Río Hurtado'],
+  'Choapa':['Illapel','Canela','Los Vilos','Salamanca']};
+const COMUNAS=Object.values(PROVINCIAS).flat();
+const SECTORES={
+  'La Serena':['Centro','Avenida del Mar','El Faro','San Joaquín','Las Compañías','La Florida','La Antena','Cuatro Esquinas','Serena Oriente','La Pampa','El Milagro','Vegas Norte','Altovalsol','Algarrobito','Las Rojas'],
+  'Coquimbo':['Centro','La Herradura','Peñuelas','Guayacán','Sindempart','Tierras Blancas','El Llano','San Juan','Parte Alta','Pan de Azúcar','Tongoy','Guanaqueros','Totoralillo','Las Tacas','Morrillos'],
+  'Andacollo':['Centro','Chepiquilla','Churrumata'],
+  'La Higuera':['La Higuera','Caleta Hornos','Chungungo','Los Choros','Punta de Choros','El Trapiche'],
+  'Paihuano':['Paihuano','Pisco Elqui','Montegrande','Horcón','Alcohuaz','Cochiguaz','Chanchoquí','Chanchoquí Alto'],
+  'Vicuña':['Centro','Peralillo','El Molle','San Isidro','Diaguitas','Rivadavia','Calingasta','Andacollito'],
+  'Ovalle':['Centro','Limarí','Media Hora','Tuqui','Sotaquí','Cerrillos de Tamaya','Barraza','El Talhuén','Huamalata'],
+  'Combarbalá':['Centro','Cogotí','Quilitapia'],
+  'Monte Patria':['Centro','Chañaral Alto','Carén','El Palqui','Huatulame','Tulahuén'],
+  'Punitaqui':['Centro','Camarico','Pueblo Viejo'],
+  'Río Hurtado':['Samo Alto','Pichasca','Serón','Hurtado'],
+  'Illapel':['Centro','Cuz Cuz','Huintil','Cárcamo'],
+  'Canela':['Canela Alta','Canela Baja','Huentelauquén','Mincha'],
+  'Los Vilos':['Centro','Pichidangui','Quilimarí','Caimanes','Guangualí'],
+  'Salamanca':['Centro','Chillepín','Tranquilla','Cuncumén','Llimpo']};
+const UFM2={'La Serena':48,'Coquimbo':42,'Vicuña':30,'Ovalle':33,'Andacollo':22,'Paihuano':34,'Los Vilos':36,'Illapel':25,'La Higuera':25,'Canela':20,'Salamanca':25,'Combarbalá':20,'Monte Patria':22,'Punitaqui':20,'Río Hurtado':18};
 const FEATS=['Vista al mar','Vista a cerros','Piscina','Quincho','Patio','Terraza','Termopanel','Paneles solares','Calefacción','Bodega','Logia','Walk-in closet','Cocina americana','Condominio cerrado','Cerca de la playa','Cerca de colegios','Acepta mascotas','Agua de pozo / APR'];
 const AMB=['Fachada','Living','Comedor','Cocina','Dormitorio principal','Dormitorio','Baño','Patio','Quincho','Terraza','Vista','Piscina','Otro'];
 const AMB_DEF=['Fachada','Living','Cocina','Dormitorio principal','Terraza','Patio','Baño','Dormitorio','Vista'];
@@ -632,10 +652,11 @@ const STEPS=[
  {t:'¿Qué tipo de propiedad quieres vender?', s:'Elige la opción que mejor la describe.', r:d=>`<div class="opts">${TIPOS.map(([k,n])=>`<button class="opt" data-tipo="${k}" aria-pressed="${d.tipo===k}">${ICON[k]}${n}</button>`).join('')}</div>`,
   b:d=>app.querySelectorAll('[data-tipo]').forEach(b=>b.onclick=()=>{d.tipo=b.dataset.tipo;renderWiz();}), ok:d=>!!d.tipo},
  {t:'¿Dónde está?', s:'La dirección exacta solo se comparte con compradores que agendan visita.', r:d=>`
-  <div class="field"><label for="w-com">Comuna</label><select id="w-com"><option value="">Elige una comuna</option>${COMUNAS.map(c=>`<option ${d.comuna===c?'selected':''}>${c}</option>`).join('')}</select></div>
-  <div class="field"><label for="w-sec">Sector o barrio</label><input id="w-sec" value="${esc(d.sector)}" placeholder="Ej: La Herradura, San Joaquín, Peñuelas"></div>
+  <div class="field"><label for="w-com">Comuna</label><select id="w-com"><option value="">Elige una comuna</option>${Object.entries(PROVINCIAS).map(([pv,cs])=>`<optgroup label="Provincia de ${pv}">${cs.map(c=>`<option ${d.comuna===c?'selected':''}>${c}</option>`).join('')}</optgroup>`).join('')}</select></div>
+  <div class="field"><label for="w-sec">Sector, barrio o localidad</label><input id="w-sec" list="w-sec-list" autocomplete="off" value="${esc(d.sector)}" placeholder="${d.comuna?'Elige de la lista o escribe el tuyo':'Primero elige la comuna'}"><datalist id="w-sec-list">${(SECTORES[d.comuna]||[]).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+  ${d.comuna&&SECTORES[d.comuna]?`<div class="chips" style="margin-top:8px">${SECTORES[d.comuna].map(x=>`<button type="button" class="chipbtn" data-sec="${esc(x)}" aria-pressed="${d.sector===x}">${esc(x)}</button>`).join('')}</div><span class="note">¿No está tu sector? Escríbelo en el campo.</span>`:''}</div>
   <div class="field"><label for="w-dir">Dirección</label><input id="w-dir" value="${esc(d.direccion)}" placeholder="Calle y número"></div>`,
-  b:d=>{$('#w-com').onchange=e=>{d.comuna=e.target.value;upd();};$('#w-sec').oninput=e=>{d.sector=e.target.value;upd();};$('#w-dir').oninput=e=>{d.direccion=e.target.value;upd();};}, ok:d=>d.comuna&&d.sector.trim()&&d.direccion.trim()},
+  b:d=>{$('#w-com').onchange=e=>{const prev=d.comuna;d.comuna=e.target.value;if(prev!==d.comuna&&prev&&(SECTORES[prev]||[]).includes(d.sector))d.sector='';renderWiz();};$('#w-sec').oninput=e=>{d.sector=e.target.value;app.querySelectorAll('[data-sec]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sec===d.sector));upd();};app.querySelectorAll('[data-sec]').forEach(b=>b.onclick=()=>{d.sector=b.dataset.sec;$('#w-sec').value=d.sector;app.querySelectorAll('[data-sec]').forEach(z=>z.setAttribute('aria-pressed',z===b));upd();});$('#w-dir').oninput=e=>{d.direccion=e.target.value;upd();};}, ok:d=>d.comuna&&d.sector.trim()&&d.direccion.trim()},
  {t:'Cuéntanos lo básico', s:'Después podrás agregar más detalles.', r:d=>{
   const noRooms=d.tipo==='terreno';
   return `${noRooms?'':`<div class="counters">${[['dorm','Dormitorios'],['banos','Baños'],['est','Estacionamientos']].map(([k,n])=>`<div class="counter"><span>${n}</span><div class="ctl"><button data-dec="${k}" aria-label="Menos ${n}">−</button><output>${d[k]}</output><button data-inc="${k}" aria-label="Más ${n}">+</button></div></div>`).join('')}</div>`}
@@ -1099,6 +1120,7 @@ function docModal(html,o,kind){
    <div class="audit"><b>Registro de firma</b><br>Folio: ${esc(o.folio)}<br>Fecha y hora: ${esc(o.fecha)}<br>Método: Firma electrónica avanzada (simulada en el prototipo)<br>Huella SHA-256:<br><span style="word-break:break-all">${esc(o.hash)}</span>${o.status==='Aceptada'?'<br>Aceptada por el propietario el '+esc(o.aceptada):''}</div>`:''}`);
 }
 
+function proximosDias(n=4){const o=[];const d=new Date();for(let i=1;o.length<n&&i<10;i++){const x=new Date(d.getTime()+i*864e5);o.push(x.toLocaleDateString('es-CL',{weekday:'short',day:'numeric',month:'short'}).replace('.',''));}return o;}
 /* ---------- PÁGINA DE VENTA ---------- */
 function orderPhotos(p){
   const idx=p.photos.map((_,i)=>i); if(!idx.length) return [];
@@ -1189,10 +1211,10 @@ function initChat(p,getLabel){
   const fb=q=>{q=q.toLowerCase();
     if(/cr[eé]dito|hipotec/.test(q))return 'Sí, se puede comprar con crédito hipotecario. ¿Ya tienes un crédito preaprobado?';
     if(/precio|conversable|descuento|rebaja/.test(q))return `El precio publicado es UF ${fmt(p.uf)}. Yo no negocio, pero cualquier oferta formal se presenta al dueño a través del corredor.`;
-    if(/visit|s[aá]bado|domingo|ver/.test(q))return 'Hay horarios el sábado y domingo a las 10:00, 11:30, 15:00 y 17:00. ¿Cuál te acomoda y a nombre de quién la agendo?';
+    if(/visit|s[aá]bado|domingo|ver/.test(q))return 'Hay horarios el '+proximosDias().slice(0,2).join(' y ')+' a las 10:00, 11:30, 15:00 y 17:00. ¿Cuál te acomoda y a nombre de quién la agendo?';
     const l=getLabel(); if(l&&AMB_TIPS[l]&&/foto|esto|esta/.test(q)) return AMB_TIPS[l](p);
     return 'Eso lo consulto con el dueño y te respondo. ¿Quieres que agendemos una visita mientras tanto?';};
-  const base=()=>`Eres Marina, consultora virtual de la corredora ChaoCasa en Chile. Español de Chile, cercano y profesional, sin emojis. Usa solo estos datos; si falta algo, di que lo consultas con el dueño. No negocias precio ni prometes descuentos. No das asesoría legal. Dividendo solo referencial (supón 4,5% anual, 20% pie, 25 años; 1 UF ≈ $${fmt(UF_CLP)}). Averigua con naturalidad financiamiento y plazos, y ofrece visita. Horarios: sáb 14 nov, dom 15 nov, lun 16 nov o mar 17 nov a las 10:00, 11:30, 15:00 o 17:00. La dirección exacta solo se entrega al agendar. Para ofertar, el cliente usa el botón "Hacer una oferta" de la página: firma online y el dueño responde en 5 días hábiles. Costos para el comprador: ${p.legal?"honorarios del abogado de ChaoCasa (base UF 3,5 + UF 0,1 por cada millón sobre $10 millones, más impuestos; aprox. UF "+ufFmt(legalFee(p.uf).total)+")":"honorarios del abogado que elija"}, inscripción en el Conservador y la mitad de la notaría. Nunca reveles el precio mínimo del dueño.
+  const base=()=>`Eres Marina, consultora virtual de la corredora ChaoCasa en Chile. Español de Chile, cercano y profesional, sin emojis. Usa solo estos datos; si falta algo, di que lo consultas con el dueño. No negocias precio ni prometes descuentos. No das asesoría legal. Dividendo solo referencial (supón 4,5% anual, 20% pie, 25 años; 1 UF ≈ $${fmt(UF_CLP)}). Averigua con naturalidad financiamiento y plazos, y ofrece visita. Horarios disponibles: ${proximosDias().join(', ')}, a las 10:00, 11:30, 15:00 o 17:00. Hoy es ${new Date().toLocaleDateString('es-CL',{weekday:'long',day:'numeric',month:'long'})}. La dirección exacta solo se entrega al agendar. Para ofertar, el cliente usa el botón "Hacer una oferta" de la página: firma online y el dueño responde en 5 días hábiles. Costos para el comprador: ${p.legal?"honorarios del abogado de ChaoCasa (base UF 3,5 + UF 0,1 por cada millón sobre $10 millones, más impuestos; aprox. UF "+ufFmt(legalFee(p.uf).total)+")":"honorarios del abogado que elija"}, inscripción en el Conservador y la mitad de la notaría. Nunca reveles el precio mínimo del dueño.
 DATOS: ${propFacts(p)} Título: ${p.titulo}. Descripción: ${p.desc.join(' ')}
 El cliente está mirando ahora la foto: ${getLabel()||'ninguna'}.
 CONVERSACIÓN:
@@ -1289,7 +1311,7 @@ function fallbackIg(d){
   const t=tipoName(d.tipo);
   const com=(d.comuna||'').replace(/\s/g,''), sec=(d.sector||'').replace(/\s/g,'');
   return {ig:`🏡 ${t} en venta en ${d.sector}, ${d.comuna}\n📍 Región de Coquimbo\n${d.tipo!=='terreno'?`${d.dorm} dormitorios · ${d.banos} baños · ${d.m2c} m² construidos\n`:''}${d.feats.slice(0,3).join(' · ')}\nUF ${fmt(d.uf)}\nEscríbenos por DM o agenda tu visita en el link de la bio`,
-    tags:['#VentaDePropiedades','#PropiedadesChile','#'+com,'#'+sec,'#Venta'+t.replace(/\s/g,''),'#RegiónDeCoquimbo','#CasaEnVenta','#BienesRaíces','#InversiónInmobiliaria','#ChaoCasa'].filter(x=>x.length>2)};
+    tags:['#VentaDePropiedades','#PropiedadesChile','#'+com,'#'+sec,'#Venta'+t.replace(/\s/g,''),'#RegiónDeCoquimbo','#'+t.replace(/\s/g,'')+'EnVenta','#BienesRaíces','#InversiónInmobiliaria','#ChaoCasa'].filter(x=>x.length>2)};
 }
 function igModal(p){
   const ph=orderPhotos(p).slice(0,10); let k=0;
